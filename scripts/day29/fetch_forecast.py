@@ -23,6 +23,9 @@ are often nothing at all (precipitation, CAPE, snow, sunlight) keep 0 for
 that and rank the rest 1 - 254. The values at each rank go in the JSON, for
 the legend's ticks and the readout. One lossless WebP per field (grey), north
 up, rows from 90°N, columns from 180°W; and the land-sea mask the same way
+(lakes and seas under LAKE_CELLS cells, cut off from the ocean, filled in as
+land: the map shades the sea off the coasts from it, and small lakes only
+clutter it)
 (0 - 255), for the coasts.
 
 -> public/data/day29/<field>.webp, lsm.webp, forecast.json
@@ -39,6 +42,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from scipy.ndimage import label as connected
 
 # Day 12's GRIB decoding and fetch (under a name of its own: the module names clash)
 _spec = importlib.util.spec_from_file_location("day12_fetch_waves", Path(__file__).resolve().parents[1] / "day12" / "fetch_waves.py")
@@ -52,6 +56,7 @@ OUT_DIR = ROOT / "public" / "data" / "day29"
 
 BASE = "https://storage.googleapis.com/ecmwf-open-data/{date}/{run}z/ifs/0p25/{stream}/{date}{run}0000-{step}h-{stream}-fc"
 NONE = 255
+LAKE_CELLS = 200
 
 # key: (label, unit, decimals, has "nothing at all" below this)
 FIELDS = {
@@ -156,6 +161,15 @@ def main() -> None:
         size = (OUT_DIR / f"{key}.webp").stat().st_size
         print(f"{key:14s} {np.nanmin(v):9.1f} .. {np.nanmax(v):9.1f} {unit:6s} median {table[127]:8.1f}  {size / 1e3:.0f} kB")
     mask = np.clip(np.rint(np.nan_to_num(lsm) * 255), 0, 255).astype(np.uint8)
+    # Small lakes and seas filled in (round the globe: the two edges' water joined)
+    water, _ = connected(mask < 128)
+    edges = {(a, b) for a, b in zip(water[:, 0], water[:, -1]) if a and b and a != b}
+    sizes = np.bincount(water.ravel())
+    for a, b in edges:
+        sizes[a] = sizes[b] = sizes[a] + sizes[b]
+    small = (sizes < LAKE_CELLS) & (np.arange(len(sizes)) > 0)
+    mask[small[water]] = 255
+    print(f"{small.sum()} lakes and seas under {LAKE_CELLS} cells filled in")
     Image.fromarray(mask, "L").save(OUT_DIR / "lsm.webp", "WEBP", lossless=True, quality=100, method=6)
 
     run = dt.datetime.strptime(args.date + args.run, "%Y%m%d%H")

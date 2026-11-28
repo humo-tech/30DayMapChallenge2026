@@ -6,10 +6,11 @@
 // smooth or in classes; three palettes. Point at the globe to read both there; point at the
 // legend to light up the places with that mix.
 // Data: scripts/day29/fetch_forecast.py
-import ThreeView, { Color, vector3ToGeodetic } from '@navaramap/three'
+import ThreeView, { Color, geodeticToVector3, getWGS84SemiMajorAxis, vector3ToGeodetic } from '@navaramap/three'
 import { DefaultPlugin, type DefaultDescriptions } from '@navaramap/three-default-plugin'
-import { Vector3 } from 'three'
+import { Ray, Sphere, Vector3 } from 'three'
 import { BivariateGlobeMeshDesc, TABLE_SIZE, type BivariateGlobeConfig } from './lib/BivariateGlobeMeshDesc'
+import { BorderLinesMeshDesc, type BorderLinesConfig } from './lib/BorderLinesMeshDesc'
 import { bivariateTable, type Ramps } from './lib/bivariatePalette'
 import { LimbGlowMeshDesc, type LimbGlowConfig } from './lib/LimbGlowMeshDesc'
 import { StarfieldMeshDesc, type StarfieldConfig } from './lib/StarfieldMeshDesc'
@@ -21,6 +22,10 @@ type Forecast = { run: string; step: number; valid: string; width: number; heigh
 
 const NIGHT = '#03060f'
 const START = { lng: 10, lat: 22, height: 0, distance: 15_000_000, heading: 0, pitch: -90, roll: 0 }
+// The globe turns on its own at this many °/s (the camera goes west to east over it), but holds
+// still while it's being moved and for this many seconds after
+const SPIN = 3
+const IDLE_S = 6
 // The pairs worth a look first (across, up)
 const PRESETS = [
   { name: 'Rain or snow', x: 'temperature', y: 'precipitation' },
@@ -31,19 +36,21 @@ const PRESETS = [
   { name: 'Clouds and sun', x: 'cloud', y: 'sunlight' },
   { name: 'Snow on the ground', x: 'temperature', y: 'snow' },
 ]
-// The two ramps' far ends (bivariatePalette.ts): first the process inks themselves, which
-// overprint as in print (cyan and magenta to blue, magenta and yellow to red, cyan and yellow to
-// green); then Joshua Stevens' bivariate palettes, quieter
+// The two ramps' far ends (bivariatePalette.ts), alike in lightness, some 100° apart in hue.
+// Overprinted on paper: process cyan and magenta (to blue), gold and cyan (to green), then Joshua
+// Stevens' bivariate palettes, quieter. Glowing from the dark (for the night sky round the
+// globe): cyan and magenta (to pale pink), gold and magenta (to peach), green and blue (to sky)
 const CYAN: [number, number, number] = [0, 0.68, 0.94]
 const MAGENTA: [number, number, number] = [0.93, 0, 0.55]
-const YELLOW: [number, number, number] = [1, 0.95, 0]
 const PALETTES: Record<string, Ramps> = {
   cyanMagenta: { x: CYAN, y: MAGENTA },
-  yellowMagenta: { x: YELLOW, y: MAGENTA },
-  yellowCyan: { x: YELLOW, y: CYAN },
+  goldCyan: { x: [0.9, 0.68, 0], y: CYAN },
   tealPink: { x: [0.353, 0.784, 0.784], y: [0.745, 0.392, 0.675] },
   greenBlue: { x: [0.451, 0.682, 0.502], y: [0.424, 0.514, 0.71] },
   redBlue: { x: [0.784, 0.353, 0.353], y: [0.392, 0.675, 0.745] },
+  glowCyanMagenta: { x: [0, 0.6, 0.95], y: [0.95, 0.15, 0.6], glow: true },
+  glowGoldMagenta: { x: [0.8, 0.6, 0], y: [0.95, 0.15, 0.6], glow: true },
+  glowGreenBlue: { x: [0.15, 0.72, 0.2], y: [0.35, 0.4, 1], glow: true },
 }
 const tables = Object.fromEntries(Object.entries(PALETTES).map(([k, c]) => [k, bivariateTable(c, TABLE_SIZE)]))
 // The table's color at (x, y), 0 - 1 each, bilinear (as the GPU reads it)
@@ -70,6 +77,7 @@ const xKey = ref('temperature')
 const yKey = ref('precipitation')
 const classes = ref(3)
 const palette = ref('cyanMagenta')
+const spinning = ref(true)
 // What's under the pointer: both ranks (0 - 254, 255 none)
 const under = ref<[number, number] | null>(null)
 let view: ThreeView<DefaultDescriptions> | undefined
@@ -190,14 +198,35 @@ onMounted(async () => {
   v.registerMesh('limbGlow', LimbGlowMeshDesc)
   v.registerMesh('starfield', StarfieldMeshDesc)
   v.registerMesh('bivariateGlobe', BivariateGlobeMeshDesc)
+  v.registerMesh('borderLines', BorderLinesMeshDesc)
   v.globe.color = new Color().setStyle(NIGHT)
-  v.setCamera(START)
+  // ?view=lng,lat,distance(km) looks straight down there instead
+  const view0 = String(query.view ?? '').split(',').map(Number)
+  v.setCamera(view0.length === 3 && view0.every(Number.isFinite) ? { ...START, lng: view0[0]!, lat: view0[1]!, distance: view0[2]! * 1000 } : START)
   const starfield: StarfieldConfig = { starfield: {} }
   v.addMesh<StarfieldMeshDesc>(starfield)
   const limbGlow: LimbGlowConfig = { limbGlow: { color: new Color().setStyle('#9fb4ff'), intensity: 0.5, scaleHeight: 80_000 } }
   v.addMesh<LimbGlowMeshDesc>(limbGlow)
   const globeConfig: BivariateGlobeConfig = { bivariateGlobe: { width: w, height: h } }
   const globe = v.addMesh<BivariateGlobeMeshDesc>(globeConfig).ref
+  globe.setCoasts(lsm)
+  // The coasts and the countries' borders as fine lines a little above the shell (it floats 1 km
+  // up), dark on paper, pale in the dark: the coasts simplified and smoothed (make_lines.py), the
+  // borders finer and fainter, so the land reads as land
+  type Lines = { features: { geometry: { coordinates: [number, number][][] } }[] }
+  for (const [name, width, opacity] of [
+    ['coastline', 4, 0.55],
+    ['borders', 1.2, 0.35],
+  ] as const) {
+    void fetch(`${dataBase}/${name}.geojson`)
+      .then((r) => r.json() as Promise<Lines>)
+      .then((geo) => {
+        if (view !== v) return
+        const config: BorderLinesConfig = { borderLines: { lines: geo.features.flatMap((f) => f.geometry.coordinates), height: 1_500, width } }
+        const lines = v.addMesh<BorderLinesMeshDesc>(config).ref
+        watch(palette, (key) => lines.setStyle(PALETTES[key]!.glow ? [0.8, 0.82, 0.88] : [0.1, 0.11, 0.14], opacity), { immediate: true })
+      })
+  }
 
   // The pair on the GPU: both ranks, the mask, and where both have a value. Cells without one
   // take a neighbour's ranks (two cells in), so the coasts don't blend in the "none"
@@ -240,7 +269,7 @@ onMounted(async () => {
   watch(
     [classes, palette],
     () => {
-      globe.setLook(classes.value, tables[palette.value]!)
+      globe.setLook(classes.value, tables[palette.value]!, PALETTES[palette.value]!.glow)
       nextTick(drawLegend)
     },
     { immediate: true },
@@ -248,6 +277,44 @@ onMounted(async () => {
   watch(under, drawLegend)
 
   // Pointing at the globe reads both there
+  // Turning on its own, unless just moved by hand
+  if (query.spin === '0') spinning.value = false
+  let idleFrom = 0
+  const touched = () => (idleFrom = performance.now() + IDLE_S * 1000)
+  container.value.addEventListener('pointerdown', touched)
+  container.value.addEventListener('wheel', touched, { passive: true })
+  const pole = geodeticToVector3({ lng: 0, lat: 90, height: 0 }).normalize()
+  let heading = START.heading
+  let lastTime = performance.now()
+  v.on('preUpdate', () => {
+    const now = performance.now()
+    const dt = Math.min(0.1, (now - lastTime) / 1000)
+    lastTime = now
+    if (!spinning.value || now <= idleFrom) return
+    // The point at the middle of the screen, and the camera from it (how far, which way, how high
+    // an angle, in its own east, north, up): the point moved east, the camera put back the same
+    // way from it, so any tilt or zoom by hand is kept
+    // (where the camera is, from Navara: its three.js camera's own position isn't ECEF)
+    const { x, y, z } = v.camera.positionECEF
+    const origin = new Vector3(x, y, z)
+    v.camera.raw.updateMatrixWorld()
+    const ray = new Ray(origin, v.camera.raw.getWorldDirection(new Vector3()))
+    const hit = ray.intersectSphere(new Sphere(new Vector3(), getWGS84SemiMajorAxis()), new Vector3())
+    if (!hit) return
+    const { lng, lat } = vector3ToGeodetic(hit)
+    const from = geodeticToVector3({ lng, lat, height: 0 })
+    const up = geodeticToVector3({ lng, lat, height: 1 }).sub(from).normalize()
+    const east = new Vector3().crossVectors(pole, up).normalize()
+    const north = new Vector3().crossVectors(up, east)
+    const rel = origin.clone().sub(from)
+    const distance = rel.length()
+    // (straight above the point, which way it faces is lost in the rounding: kept as it was)
+    const level = Math.hypot(rel.dot(east), rel.dot(north))
+    if (level > distance * 1e-3) heading = ((Math.atan2(-rel.dot(east), -rel.dot(north)) * 180) / Math.PI + 360) % 360
+    const pitch = (-Math.asin(Math.min(1, Math.max(-1, rel.dot(up) / distance))) * 180) / Math.PI
+    v.setCamera({ lng: lng + SPIN * dt, lat, height: 0, distance, heading, pitch, roll: 0 })
+  })
+
   v.on('pointermove', (e) => {
     if (!e.map || !current) {
       under.value = null
@@ -261,7 +328,7 @@ onMounted(async () => {
   container.value.addEventListener('pointerleave', () => (under.value = null))
 
   v.attribution?.add([
-    { attributionHtml: 'Forecast: <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data">ECMWF open data</a> (IFS), CC BY 4.0' },
+    { attributionHtml: 'Forecast: <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data">ECMWF open data</a> (IFS), CC BY 4.0 · Borders: <a href="https://www.naturalearthdata.com/">Natural Earth</a>' },
   ])
   loading.value = false
   nextTick(drawLegend)
@@ -352,7 +419,15 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <p class="readout">{{ readout || 'Point at the globe, or at the legend' }}</p>
-      <p class="when">ECMWF IFS · {{ when }} ({{ runLabel }})</p>
+      <div class="foot">
+        <p class="when">ECMWF IFS · {{ when }} ({{ runLabel }})</p>
+        <button type="button" class="spin" :aria-pressed="spinning" :aria-label="spinning ? 'Stop turning' : 'Turn the globe'" @click="spinning = !spinning">
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M16 10a6 6 0 1 1-1.8-4.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            <path d="M15.5 2.5v3.6h-3.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
     </div>
     <div v-if="loading" class="loading">Loading…</div>
   </div>
@@ -521,6 +596,22 @@ onBeforeUnmount(() => {
   margin: 0;
   min-height: 2.6em;
   font-variant-numeric: tabular-nums;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.foot .spin {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
 }
 
 .when {
