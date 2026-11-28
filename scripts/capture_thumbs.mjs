@@ -24,8 +24,15 @@ const THUMB_W = 640
 const THUMB_H = 400
 // Days captured at another URL (Day 22: the freehand map alone, without the Mercator map beside,
 // with its ties and the real borders; Day 23: all the flavours, held rather than cycling on; Day
-// 26: held on 24 October, the cold wake behind the storm; Day 28: the plush held asleep, the cities lit)
-const PATHS = { 22: '/day/22?compare=off&ties=on&real=on', 23: '/day/23?flavour=all', 26: '/day/26?hour=230&play=0', 28: '/day/28?mood=sleepy' }
+// 26: held on 24 October, the cold wake behind the storm; Day 28: the plush held asleep, the cities lit;
+// Day 29: temperature and humidity round Japan, land and sea, in Stevens' teal and pink)
+const PATHS = {
+  22: '/day/22?compare=off&ties=on&real=on',
+  23: '/day/23?flavour=all',
+  26: '/day/26?hour=230&play=0',
+  28: '/day/28?mood=sleepy',
+  29: '/day/29?x=temperature&y=humidity&palette=tealPink&view=128,34,8000&spin=0',
+}
 const days = args.length ? args.map(Number) : Array.from({ length: 30 }, (_, i) => i + 1)
 
 mkdirSync('app/assets/thumbs', { recursive: true })
