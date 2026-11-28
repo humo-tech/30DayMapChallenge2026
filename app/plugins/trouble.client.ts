@@ -3,10 +3,38 @@
 // context lost (phones drop it when memory runs short), or a page still on "Loading…" after 40 s,
 // shows a note at the foot of the page with what happened and a button to reload. With ?debug in the URL, the console's errors and warnings
 // are listed there too, so a phone can show what went wrong.
+//
+// It also hands back the WebGL context of every canvas that leaves the page. Disposing a view
+// leaves its context to the garbage collector, and Safari allows only a few at a time: moving
+// from day to day ran it out, every new map then failing with "Error creating WebGL context".
 
 type Entry = { kind: string; text: string }
 
 export default defineNuxtPlugin((nuxtApp) => {
+  // Every WebGL context made on a page canvas, by canvas
+  const contexts = new Map<HTMLCanvasElement, WebGLRenderingContext | WebGL2RenderingContext>()
+  const getContext = HTMLCanvasElement.prototype.getContext
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+    const ctx = (getContext as (...a: unknown[]) => RenderingContext | null).call(this, type, ...rest)
+    if (ctx && (type === 'webgl2' || type === 'webgl' || type === 'experimental-webgl')) contexts.set(this, ctx as WebGL2RenderingContext)
+    return ctx
+  } as typeof getContext
+  // A while after a page's canvases are gone (unless they came back), lose their contexts
+  const release = () => {
+    for (const [canvas, gl] of contexts) {
+      if (canvas.isConnected) continue
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      contexts.delete(canvas)
+    }
+  }
+  let sweep = 0
+  new MutationObserver((records) => {
+    if (!records.some((r) => r.removedNodes.length)) return
+    clearTimeout(sweep)
+    sweep = window.setTimeout(release, 1000)
+  }).observe(document.body, { childList: true, subtree: true })
+  window.addEventListener('pagehide', release)
+
   const debug = new URLSearchParams(location.search).has('debug')
   const entries: Entry[] = []
   let box: HTMLDivElement | undefined
@@ -76,7 +104,13 @@ export default defineNuxtPlugin((nuxtApp) => {
   window.addEventListener('error', (e) => add('error', describe(e.error ?? e.message), true))
   window.addEventListener('unhandledrejection', (e) => add('rejection', describe(e.reason), true))
   // A canvas losing its WebGL context (events don't bubble: listen in the capture phase)
-  document.addEventListener('webglcontextlost', () => add('webgl', 'The WebGL context was lost (often: the device ran short of memory).', true), true)
+  document.addEventListener(
+    'webglcontextlost',
+    (e) => {
+      if ((e.target as HTMLCanvasElement).isConnected) add('webgl', 'The WebGL context was lost (often: the device ran short of memory).', true)
+    },
+    true,
+  )
 
   if (debug) {
     for (const level of ['error', 'warn'] as const) {

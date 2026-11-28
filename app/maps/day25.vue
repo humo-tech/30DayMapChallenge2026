@@ -53,7 +53,7 @@ onMounted(async () => {
     backgroundColor: new Color().setStyle(TABLE),
     animation: true,
     shadow: true,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    pixelRatio: mapPixelRatio(),
   })
   view = v
   const plugin = new DefaultPlugin()

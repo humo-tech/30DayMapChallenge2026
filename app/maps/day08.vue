@@ -200,7 +200,7 @@ onMounted(() => {
   bluetooth.value = hasWebBluetooth()
   const el = container.value!
   const renderer = new WebGLRenderer({ antialias: true })
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  renderer.setPixelRatio(mapPixelRatio())
   renderer.toneMapping = NeutralToneMapping
   renderer.toneMappingExposure = 0.95
   renderer.shadowMap.enabled = true

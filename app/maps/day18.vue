@@ -157,7 +157,7 @@ onMounted(async () => {
     container: container.value,
     backgroundColor: new Color().setStyle(SKY.horizon),
     animation: true,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 3),
+    pixelRatio: mapPixelRatio(3),
   })
   view = v
   v.addPlugin(new DefaultPlugin())
