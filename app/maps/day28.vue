@@ -88,7 +88,7 @@ onMounted(async () => {
     // Each tile's mesh in this many strips a side (the default, 10, leaves the whole globe's edge
     // visibly polygonal; as in Day 17)
     segments: 48,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    pixelRatio: mapPixelRatio(),
   })
   view = v
   v.addPlugin(new DefaultPlugin())
@@ -206,7 +206,7 @@ onMounted(async () => {
     const t = (now - start) / 1000
 
     // The panel, sized to its box
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const dpr = mapPixelRatio()
     const W = Math.round(panel.clientWidth * dpr)
     const H = Math.round(panel.clientHeight * dpr)
     if (panel.width !== W || panel.height !== H) {

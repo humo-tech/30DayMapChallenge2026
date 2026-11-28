@@ -126,7 +126,7 @@ function story(t: number) {
 onMounted(async () => {
   const el = container.value!
   const renderer = new WebGLRenderer({ antialias: true })
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  renderer.setPixelRatio(mapPixelRatio())
   renderer.setClearColor(new Color(DESK))
   el.appendChild(renderer.domElement)
 

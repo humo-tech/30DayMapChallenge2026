@@ -135,7 +135,7 @@ onMounted(async () => {
     // Only when something changes: the heaps moving, the camera, a resize
     animation: false,
     shadow: true,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    pixelRatio: mapPixelRatio(),
   })
   view = v
   const plugin = new DefaultPlugin()

@@ -35,7 +35,7 @@ if (camQuery.length === 5 && camQuery.every(Number.isFinite)) {
 // A phone gets coarser tiles and a pixel ratio capped at 2 by default; this map is all fine relief,
 // so ask for the screen's own ratio (up to 3) and the desktop's level of detail (as Day 14 does)
 const IS_PHONE = matchMedia('(pointer: coarse)').matches || window.innerWidth <= 768
-const PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 3)
+const PIXEL_RATIO = mapPixelRatio(3)
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const jstNow = new Date(Date.now() + JST * 3600_000)

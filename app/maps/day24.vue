@@ -302,7 +302,7 @@ onMounted(async () => {
     container: container.value!,
     backgroundColor: new Color().setStyle(NAVY),
     animation: true,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    pixelRatio: mapPixelRatio(),
   })
   view = v
   v.addPlugin(new DefaultPlugin())
@@ -355,7 +355,7 @@ onMounted(async () => {
   const started = performance.now()
   v.on('preUpdate', () => {
     const box = container.value
-    const ratio = Math.min(window.devicePixelRatio || 1, 2)
+    const ratio = mapPixelRatio()
     if (box) mesh?.ref.tick(now.value, (performance.now() - started) / 1000, box.clientWidth * ratio, box.clientHeight * ratio, ratio)
     columns?.ref.tick(now.value)
     const wet = Math.min(1, rainRate(rainToday.value, now.value) / RAIN_HEAVY)

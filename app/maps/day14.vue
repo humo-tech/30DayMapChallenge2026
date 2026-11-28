@@ -54,7 +54,7 @@ const SKY = {
 const IS_PHONE = matchMedia('(pointer: coarse)').matches || window.innerWidth <= 768
 // Navara caps a phone's pixel ratio at 2, which leaves a 3x screen soft. Render at the screen's own
 // ratio (up to 3); the snow shader sizes its flakes with the same number
-const PIXEL_RATIO = Math.min(window.devicePixelRatio || 1, 3)
+const PIXEL_RATIO = mapPixelRatio(3)
 
 const route = useRoute()
 const container = ref<HTMLDivElement>()

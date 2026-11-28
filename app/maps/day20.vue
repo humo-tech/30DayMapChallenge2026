@@ -42,7 +42,7 @@ onMounted(async () => {
     container: container.value!,
     backgroundColor: new Color().setStyle(NAVY),
     animation: true,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    pixelRatio: mapPixelRatio(),
   })
   view = v
   v.addPlugin(new DefaultPlugin())

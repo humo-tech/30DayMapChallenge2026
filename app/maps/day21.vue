@@ -113,7 +113,7 @@ async function makePanel(
     // Each tile's mesh in this many strips a side (Navara's default, 10, leaves the globe seen from
     // afar visibly polygonal at its edge; as in Day 17)
     segments: 40,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    pixelRatio: mapPixelRatio(),
   })
   const drop = () => (v.dispose(), undefined)
   v.addPlugin(new DefaultPlugin())
@@ -144,7 +144,7 @@ async function makePanel(
   const mesh = v.addMesh<OsmEditsMeshDesc>(config)
 
   v.on('preUpdate', () => {
-    mesh.ref.tick(now.value, Math.min(SPARK_S * speed.value, SPARK_MAX_DAYS), container.clientHeight / 2, Math.min(window.devicePixelRatio || 1, 2))
+    mesh.ref.tick(now.value, Math.min(SPARK_S * speed.value, SPARK_MAX_DAYS), container.clientHeight / 2, mapPixelRatio())
   })
   v.attribution?.add([
     { attributionHtml: 'Edits: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> (replication diffs)' },
