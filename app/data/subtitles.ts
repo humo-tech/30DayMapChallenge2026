@@ -29,4 +29,5 @@ export const SUBTITLES: Partial<Record<number, string>> = {
   27: 'Champi at Its Strongest',
   28: 'The World Wears Your Mood',
   29: 'Bivariate Weather Rasters',
+  30: 'TOKYO by Hand',
 }
